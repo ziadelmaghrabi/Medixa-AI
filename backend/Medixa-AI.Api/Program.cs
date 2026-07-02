@@ -1,19 +1,34 @@
+using Medixa_AI.Api.Infrastructure;
 using Medixa_AI.Application;
 using Medixa_AI.Infrastructure;
 using Medixa_AI.Infrastructure.Data;
 using Medixa_AI.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Keep logging portable in the Codex workspace and avoid Windows Event Log startup failures.
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+builder.Logging.AddDebug();
 
 // 🔹 Add MVC (for dashboards)
 builder.Services.AddControllersWithViews();
 
 // 🔹 Add API Controllers (for React)
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+        {
+            options.JsonSerializerOptions.PropertyNamingPolicy = new IdJsonNamingPolicy();
+            options.JsonSerializerOptions.PropertyNameCaseInsensitive = true;
+            options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        });
 
 // 🔹 Add Swagger/OpenAPI
 builder.Services.AddEndpointsApiExplorer();
@@ -55,13 +70,15 @@ builder.Services.AddAuthentication(options =>
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey ?? throw new InvalidOperationException("JWT Key not configured")))
     };
 });
+builder.Services.AddAuthorization();
 
 // 🔹 Add CORS for React frontend
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowReactApp", policy =>
     {
-        policy.WithOrigins("http://localhost:5173", "http://localhost:5174", "http://localhost:5175", "http://localhost:3000")
+        policy.WithOrigins("http://localhost:5173", "http://localhost:5174", "http://localhost:5175", "http://localhost:3000", "http://127.0.0.1:5173", "http://127.0.0.1:5174")
+              .SetIsOriginAllowed((host) => true)
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
@@ -69,8 +86,12 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+var frontendDistPath = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "..", "frontend", "dist"));
+var hasFrontendBuild = Directory.Exists(frontendDistPath) && File.Exists(Path.Combine(frontendDistPath, "index.html"));
 
 // 🔹 Configure HTTP request pipeline
+app.UseMiddleware<Medixa_AI.Api.Middleware.ExceptionHandlingMiddleware>();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -79,19 +100,41 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+app.UseCors("AllowReactApp");
+
 app.UseStaticFiles();
+if (hasFrontendBuild)
+{
+    var frontendProvider = new PhysicalFileProvider(frontendDistPath);
+    app.UseDefaultFiles(new DefaultFilesOptions
+    {
+        FileProvider = frontendProvider
+    });
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = frontendProvider
+    });
+}
 
 app.UseRouting();
 
-app.UseCors("AllowReactApp");
-
+app.UseAuthentication();
 app.UseAuthorization();
 
-// 🔹 Seed test data
-using (var scope = app.Services.CreateScope())
+// 🔹 Seed test data (Development only)
+if (app.Environment.IsDevelopment())
 {
-    var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await DataSeeder.SeedData(context);
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await context.Database.MigrateAsync();
+        await DataSeeder.SeedData(context);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Database initialization failed. The API started, but data-backed features may be unavailable until the database is configured.");
+    }
 }
 
 // 🔹 Map MVC routes (dashboards)
@@ -101,5 +144,13 @@ app.MapControllerRoute(
 
 // 🔹 Map API routes (for React)
 app.MapControllers();
+if (hasFrontendBuild)
+{
+    app.MapFallback(async context =>
+    {
+        context.Response.ContentType = "text/html; charset=utf-8";
+        await context.Response.SendFileAsync(Path.Combine(frontendDistPath, "index.html"));
+    });
+}
 
 app.Run();
