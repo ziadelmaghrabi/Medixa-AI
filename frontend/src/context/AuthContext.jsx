@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState, useEffect } from 'react';
 import { authService } from '../services/api';
 
@@ -24,25 +25,26 @@ export function AuthProvider({ children }) {
     setIsLoading(false);
   }, []);
 
-  const login = async (email, password, role = null) => {
+  const login = async (email, password) => {
     try {
-      const response = await authService.login({ email, password, role });
+      const response = await authService.login({ email, password });
+      const userId = response.id || response.employeeId;
       
       const userData = {
-        id: response.user.id,
-        email: response.user.email,
-        role: response.user.role,
-        name: response.user.name,
+        id: userId,
+        email: response.email,
+        role: response.role,
+        name: response.fullName,
         token: response.token,
       };
 
       // Store in localStorage
       localStorage.setItem('token', response.token);
       localStorage.setItem('user', JSON.stringify({
-        id: response.user.id,
-        email: response.user.email,
-        role: response.user.role,
-        name: response.user.name,
+        id: userId,
+        email: response.email,
+        role: response.role,
+        name: response.fullName,
       }));
 
       setUser(userData);
@@ -65,9 +67,22 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const register = async (userData) => {
+  const register = async (userData, role = 'Patient') => {
     try {
-      const response = await authService.registerPatient(userData);
+      let response;
+      switch (role) {
+        case 'Doctor':
+          response = await authService.registerDoctor(userData);
+          break;
+        case 'Admin':
+        case 'Technician':
+        case 'Receptionist':
+          response = await authService.registerEmployee(userData);
+          break;
+        default:
+          response = await authService.registerPatient(userData);
+          break;
+      }
       return response;
     } catch (error) {
       console.error('Registration failed:', error);
@@ -76,19 +91,20 @@ export function AuthProvider({ children }) {
   };
 
   const persistSession = (response) => {
+    const userId = response.id || response.employeeId;
     const userData = {
-      id: response.user.id,
-      email: response.user.email,
-      role: response.user.role,
-      name: response.user.name,
+      id: userId,
+      email: response.email,
+      role: response.role,
+      name: response.fullName,
       token: response.token,
     };
     localStorage.setItem('token', response.token);
     localStorage.setItem('user', JSON.stringify({
-      id: response.user.id,
-      email: response.user.email,
-      role: response.user.role,
-      name: response.user.name,
+      id: userId,
+      email: response.email,
+      role: response.role,
+      name: response.fullName,
     }));
     setUser(userData);
     return userData;
@@ -108,12 +124,22 @@ export function AuthProvider({ children }) {
   const isAdmin = user?.role === 'Admin';
   const isDoctor = user?.role === 'Doctor';
   const isPatient = user?.role === 'Patient';
+  const isTechnician = user?.role === 'Technician';
+  const isReceptionist = user?.role === 'Receptionist';
 
   const getDashboardRoute = () => {
     if (!user) return '/login';
-    switch (user.role) {
+    return getDashboardRouteForRole(user.role);
+  };
+
+  const getDashboardRouteForRole = (role) => {
+    switch (role) {
       case 'Admin':
         return '/admin';
+      case 'Technician':
+        return '/technician';
+      case 'Receptionist':
+        return '/receptionist';
       case 'Doctor':
         return '/doctor';
       case 'Patient':
@@ -121,6 +147,11 @@ export function AuthProvider({ children }) {
       default:
         return '/';
     }
+  };
+
+  const getDashboardRouteForUser = (userLike) => {
+    if (!userLike?.role) return '/login';
+    return getDashboardRouteForRole(userLike.role);
   };
 
   const value = {
@@ -133,8 +164,12 @@ export function AuthProvider({ children }) {
     isAdmin,
     isDoctor,
     isPatient,
+    isTechnician,
+    isReceptionist,
     isLoading,
     getDashboardRoute,
+    getDashboardRouteForRole,
+    getDashboardRouteForUser,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
