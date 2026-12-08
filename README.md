@@ -164,4 +164,17 @@ See the `docs/` folder for:
 
 See the `design/` folder for:
 - Wireframes
-- UI/UX designs
+- UI/UX designe
+
+
+## My Role
+
+This was a team project built during the Digital Egypt Pioneers Initiative (DEPI). I was responsible for the entire .NET backend:
+
+- Architecture: structured the solution as .NET 8 Clean Architecture across four projects (Domain, Application, Infrastructure, API) with per-layer dependency injection.
+- Domain and data: designed the entities and enums, the EF Core DbContext, a generic Repository implementation, SQL Server migrations and a data seeder.
+- Application layer: implemented 13 services with their interfaces (authentication, doctors, patients, employees, appointments, lab tests, orders, results, specializations) plus their DTOs.
+- API: built 13 REST controllers consumed by the React frontend, and 3 server-rendered MVC dashboards for doctors, staff and patients.
+- Security: JWT authentication with BCrypt password hashing and role-based access for doctors, patients and employees.
+- Tooling: Swagger/OpenAPI documentation and a JSON-based API test collection.
+
